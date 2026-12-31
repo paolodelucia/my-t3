@@ -1,3 +1,4 @@
+import { ModelKeys } from "../../custom/ModelKeys";
 import type { ChatComposerProps } from "./ChatComposer";
 import type { PromptUltrathink } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
@@ -266,6 +267,22 @@ export function ComposerControlsBar(props: {
   ) : (
     <>
       {composerModelPicker}
+      <ModelKeys
+        environmentId={environmentId}
+        instanceEntries={providerInstanceEntries}
+        modelOptionsByInstance={modelOptionsByInstance}
+        activeInstanceId={selectedInstanceId}
+        activeModel={selectedModelForPickerWithCustomFallback}
+        traits={traitsInput}
+        disabled={providerCatalogPending || isSendBusy}
+        lockedProvider={lockedProvider}
+        lockedContinuationGroupKey={lockedContinuationGroupKey}
+        getModelDisabledReason={getModelDisabledReason}
+        onPickModel={(instanceId, model) => {
+          onMultipleModelSelectionsChange(null);
+          onProviderModelSelect(instanceId, model);
+        }}
+      />
 
       <>
         {restingBlockDefs.map((def, index) => {

@@ -20,6 +20,7 @@ import {
 import { observeResize } from "../../lib/observeResize";
 import { requestWorkspaceFocus } from "../../lib/workspaceFocus";
 import { useOwnerWindow } from "../../lib/ownerWindow";
+import { UsageBubble } from "../../custom/UsagePanel";
 
 // Environment and workspace stay visible at compact density so they remain reachable by scrolling
 // without pushing previously compact cards into essential density.
@@ -103,6 +104,7 @@ export function ThreadDetailsCard({
     panels.setThreadPanelOpen(threadRef, "inline", true);
   }, [mode, popoverOpen, threadRef]);
   const [contentElement, setContentElement] = useState<HTMLDivElement | null>(null);
+  const [usageElement, setUsageElement] = useState<HTMLDivElement | null>(null);
   const { environmentId, threadId } = threadRef;
   // Re-measures when the density or measurement key changes, so each density's
   // height is measured once it renders.
@@ -136,14 +138,21 @@ export function ThreadDetailsCard({
         measureDetailsCard?.({
           threadRef: { environmentId, threadId },
           width: cardWidth,
-          fullContentHeight: next,
+          fullContentHeight:
+            next + (usageElement ? usageElement.offsetHeight + THREAD_DETAILS_CARD_GAP : 0),
         });
       }
     };
     measure();
-    return observeResize(element, measure);
+    const stopContent = observeResize(element, measure);
+    const stopUsage = usageElement ? observeResize(usageElement, measure) : undefined;
+    return () => {
+      stopContent();
+      stopUsage?.();
+    };
   }, [
     contentElement,
+    usageElement,
     density,
     measurementKey,
     cardWidth,
@@ -154,17 +163,22 @@ export function ThreadDetailsCard({
   const card = (
     <div
       className={cn(
-        "dropdown-glass isolate contain-paint grid max-h-full grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl",
+        "flex max-h-full flex-col gap-3",
         mode === "popover" &&
           "max-h-[min(calc(100dvh-6.5rem),calc(var(--available-height,100dvh)-1rem))]",
       )}
       style={placement ? { maxHeight: height } : undefined}
-      onContextMenu={onContextMenu}
-      data-thread-details-card
     >
-      <ScrollArea scrollFade className="min-h-0">
-        <div ref={setContentElement}>{children(density)}</div>
-      </ScrollArea>
+      <div
+        className="dropdown-glass isolate grid min-h-24 grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl contain-paint"
+        onContextMenu={onContextMenu}
+        data-thread-details-card
+      >
+        <ScrollArea scrollFade className="min-h-0">
+          <div ref={setContentElement}>{children(density)}</div>
+        </ScrollArea>
+      </div>
+      <UsageBubble contentRef={setUsageElement} />
     </div>
   );
   return (

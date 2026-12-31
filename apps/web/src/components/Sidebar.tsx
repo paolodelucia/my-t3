@@ -144,7 +144,7 @@ import {
   useThreadActions,
 } from "../hooks/useThreadActions";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
-import { useProjectPin } from "../hooks/useProjectGroupUpdate";
+import { useProjectGroupUpdate, useProjectPin } from "../hooks/useProjectGroupUpdate";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
@@ -186,7 +186,11 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
-import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
+import {
+  canMoveThreadWorkspace,
+  canMoveThreadWorkspaceAtom,
+  openThreadWorkspaceDialog,
+} from "../state/threadWorkspace";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
 import {
   buildThreadRouteParams,
@@ -309,6 +313,16 @@ import {
   sidebarFolderRowId,
 } from "./sidebar/SidebarProjectFolderHeader";
 import {
+  findOrchestrator,
+  isOrchestrator,
+  ORCHESTRATOR_PROMPT,
+  ORCHESTRATOR_TITLE,
+  orchestratorFirst,
+  RETIRED_ORCHESTRATOR_TITLE,
+} from "../custom/orchestrator";
+import { MergeProjectDialog } from "../custom/MergeProjectDialog";
+import { chatsFirst, mergeTargets, splitQuietProjects } from "../custom/projects";
+import {
   SidebarDragBoundary,
   SidebarSectionHeader,
   SidebarSectionPlaceholder,
@@ -422,6 +436,8 @@ const REVEAL_ROW_CLASS_NAME =
 const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
+const QUIET_PROJECTS_EXPANDED_KEY = "my-frontend:quiet-projects-expanded";
+const QUIET_PROJECTS_ROW = "quiet-projects";
 
 const inboxReturns = createInboxReturnTracker();
 const sortSettled = createMemoizedSettledThreadSorter<EnvironmentThreadShell>();
@@ -648,33 +664,38 @@ function useSidebarThreads(input: {
     visibleSnoozedThreads,
     visibleWorkingThreads,
   } = shelves;
+  const folderThreads = orchestratorFirst(activeThreads);
   const projectFolders =
     folderGroups === null
       ? null
-      : groupSidebarThreadsByProject(folderGroups, activeThreads, keepEmpty).map((folder) => {
-          const collapsed = !resolveProjectExpanded(
-            projectExpandedById,
-            sidebarFolderExpansionKeys(folder.group),
-          );
-          const showAll = !collapsed && showAllFolderKeys.has(folder.group.projectKey);
-          // A closed folder previews nothing; either way the open thread stays listed.
-          const previewCount = collapsed ? 0 : PROJECT_FOLDER_PREVIEW_COUNT;
-          const tail = folder.threads.slice(previewCount);
-          const hidden = tail.filter((thread) => threadShellKey(thread) !== routeRowThreadKey);
-          const listsAll = showAll || hidden.length === 0;
-          return {
-            group: folder.group,
-            collapsed,
-            threads: listsAll
-              ? folder.threads
-              : [
-                  ...folder.threads.slice(0, previewCount),
-                  ...routeThreadOnly(tail, routeRowThreadKey),
-                ],
-            hiddenThreads: listsAll ? EMPTY_THREADS : hidden,
-            canShowLess: showAll && hidden.length > 0,
-          };
-        });
+      : chatsFirst(groupSidebarThreadsByProject(folderGroups, folderThreads, keepEmpty)).map(
+          (folder) => {
+            const collapsed = !resolveProjectExpanded(
+              projectExpandedById,
+              sidebarFolderExpansionKeys(folder.group),
+            );
+            const showAll = !collapsed && showAllFolderKeys.has(folder.group.projectKey);
+            // A closed folder previews nothing; either way the open thread stays listed.
+            const previewCount = collapsed ? 0 : PROJECT_FOLDER_PREVIEW_COUNT;
+            const tail = folder.threads.slice(previewCount);
+            const hidden = tail.filter((thread) => threadShellKey(thread) !== routeRowThreadKey);
+            const listsAll = showAll || hidden.length === 0;
+            return {
+              group: folder.group,
+              orchestrator: findOrchestrator(folder.group, threads),
+              allThreads: folder.threads,
+              collapsed,
+              threads: listsAll
+                ? folder.threads
+                : [
+                    ...folder.threads.slice(0, previewCount),
+                    ...routeThreadOnly(tail, routeRowThreadKey),
+                  ],
+              hiddenThreads: listsAll ? EMPTY_THREADS : hidden,
+              canShowLess: showAll && hidden.length > 0,
+            };
+          },
+        );
   const orderedThreads = [
     ...pinnedThreads,
     ...(projectFolders === null
@@ -1400,6 +1421,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
   const { canPinProjectGroup: canPinProject, setProjectGroupPinned } = useProjectPin();
+  const { updateProjectGroup } = useProjectGroupUpdate();
+  const [mergeSource, setMergeSource] = useState<SidebarProjectSnapshot | null>(null);
+  const [quietExpanded, setQuietExpanded] = useLocalStorage(
+    QUIET_PROJECTS_EXPANDED_KEY,
+    false,
+    Schema.Boolean,
+  );
   const [draggedProjectKey, setDraggedProjectKey] = useState<string | null>(null);
   const draggedProject =
     draggedProjectKey === null
@@ -1428,53 +1456,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const target = entry?.targetProject ?? group;
     void handleNewThread(readNewThreadProjectRef(scopeProjectRef(target.environmentId, target.id)));
   });
-  const handleProjectFolderContextMenu = useStableCallback(
-    (
-      group: SidebarProjectSnapshot,
-      position: { x: number; y: number },
-      source: ContextMenuSource,
-    ) => {
-      const api = readLocalApi();
-      if (!api) return;
-      void (async () => {
-        const clicked = await settlePromise(() =>
-          api.contextMenu.show(
-            [
-              { id: "new-thread", label: gt`New thread` },
-              { id: "copy-path", label: gt`Copy path` },
-              ...(canPinProject(group)
-                ? [
-                    group.pinned
-                      ? { id: "unpin", label: gt`Unpin project`, icon: "pin-off" }
-                      : { id: "pin", label: gt`Pin project`, icon: "pin" },
-                  ]
-                : []),
-              { id: "project-settings", label: gt`Project settings`, icon: "settings" },
-            ],
-            position,
-            source,
-          ),
-        );
-        if (clicked._tag === "Failure") return;
-        switch (clicked.value) {
-          case "new-thread":
-            startThreadInProjectFolder(group);
-            return;
-          case "copy-path":
-            copyPathToClipboard(group.workspaceRoot, { path: group.workspaceRoot });
-            return;
-          case "pin":
-          case "unpin":
-            setProjectGroupPinned(group, clicked.value === "pin");
-            return;
-          case "project-settings":
-            openProjectSettings(group);
-            return;
-        }
-      })();
-    },
-  );
-
   const {
     pinnedThreads,
     draggableThreadKeys,
@@ -1528,9 +1509,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
         : scopedProjectGroups
       : null,
-    keepEmptyFolders: (group) =>
-      scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+    keepEmptyFolders: (group) => scopedProjectGroups.length > 0 || !group.archived,
   });
+
+  const draftProject = newThreadContext.activeDraftThread;
+  const splitProjects =
+    projectFolders === null || scopedProjectGroups.length > 0
+      ? { listed: projectFolders ?? [], quiet: [] }
+      : splitQuietProjects(projectFolders, [
+          ...pinnedThreads,
+          ...workingThreads,
+          ...(draftProject ? [draftProject] : []),
+        ]);
 
   const setThreadGroups = useSetThreadGroups();
   const { outlines, groupOutlines, groupOutlinesByGroup, toggleGroup, orderedThreadKeys } =
@@ -1732,6 +1722,150 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ...(state ? { state } : {}),
     });
   };
+
+  const startOrchestrator = useStableCallback(async (group: SidebarProjectSnapshot) => {
+    if (isMobile) setOpenMobile(false);
+    const draft = await handleNewThread(
+      readNewThreadProjectRef(scopeProjectRef(group.environmentId, group.id)),
+      { prompt: ORCHESTRATOR_PROMPT },
+    );
+    // The project's unsent draft keeps the user's text, so say why the prompt is missing.
+    if (
+      draft &&
+      useComposerDraftStore.getState().getComposerDraft(draft.draftId)?.prompt !==
+        ORCHESTRATOR_PROMPT
+    )
+      toastManager.add({
+        type: "info",
+        title: gt`This project has an unsent message`,
+        description: gt`Send or clear it, then start the orchestrator again.`,
+      });
+  });
+  const renameOrchestrator = async (group: SidebarProjectSnapshot, from: string, to: string) => {
+    const thread = findOrchestrator(group, allThreads, from);
+    if (thread === null) return null;
+    const result = await updateThreadMetadata({
+      environmentId: thread.environmentId,
+      input: { threadId: thread.id, title: to },
+    });
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result))
+        toastManager.add({ type: "error", title: gt`Could not change the orchestrator` });
+      return null;
+    }
+    return thread;
+  };
+  const enableOrchestrator = async (group: SidebarProjectSnapshot) => {
+    if (findOrchestrator(group, allThreads, RETIRED_ORCHESTRATOR_TITLE) === null) {
+      await startOrchestrator(group);
+      return;
+    }
+    const thread = await renameOrchestrator(group, RETIRED_ORCHESTRATOR_TITLE, ORCHESTRATOR_TITLE);
+    if (thread) void navigateToThread(scopeThreadRef(thread.environmentId, thread.id));
+  };
+  const retireOrchestrator = (group: SidebarProjectSnapshot) =>
+    renameOrchestrator(group, ORCHESTRATOR_TITLE, RETIRED_ORCHESTRATOR_TITLE);
+  const openProject = useStableCallback((group: SidebarProjectSnapshot) => {
+    const folder = projectFolders?.find((item) => item.group.projectKey === group.projectKey);
+    if (folder?.orchestrator) {
+      const { environmentId, id } = folder.orchestrator;
+      void navigateToThread(scopeThreadRef(environmentId, id));
+    } else if (folder && folder.allThreads.length === 0) {
+      startThreadInProjectFolder(group);
+    } else {
+      toggleProjectFolder(group);
+    }
+  });
+
+  const handleProjectFolderContextMenu = useStableCallback(
+    (
+      group: SidebarProjectSnapshot,
+      position: { x: number; y: number },
+      source: ContextMenuSource,
+    ) => {
+      const api = readLocalApi();
+      if (!api) return;
+      const hasOrchestrator = findOrchestrator(group, allThreads) !== null;
+      const canMerge =
+        !group.isScratch &&
+        !group.archived &&
+        canPinProject(group) &&
+        group.memberProjects.every((member) =>
+          appAtomRegistry.get(canMoveThreadWorkspaceAtom(member.environmentId)),
+        ) &&
+        mergeTargets(group, projectGroups).length > 0;
+      void (async () => {
+        const clicked = await settlePromise(() =>
+          api.contextMenu.show(
+            [
+              { id: "new-thread", label: group.isScratch ? gt`New chat` : gt`New thread` },
+              ...(group.isScratch || group.archived
+                ? []
+                : [
+                    hasOrchestrator
+                      ? { id: "retire-orchestrator", label: gt`Stop using the orchestrator` }
+                      : { id: "use-orchestrator", label: gt`Use an orchestrator` },
+                  ]),
+              ...(canMerge ? [{ id: "merge", label: gt`Merge into…` }] : []),
+              { id: "copy-path", label: gt`Copy path` },
+              ...(canPinProject(group)
+                ? [
+                    group.pinned
+                      ? { id: "unpin", label: gt`Unpin project`, icon: "pin-off" }
+                      : { id: "pin", label: gt`Pin project`, icon: "pin" },
+                  ]
+                : []),
+              { id: "project-settings", label: gt`Project settings`, icon: "settings" },
+              ...(!group.isScratch && canPinProject(group)
+                ? [
+                    group.archived
+                      ? { id: "unarchive", label: gt`Unarchive project`, separatorBefore: true }
+                      : { id: "archive", label: gt`Archive project`, separatorBefore: true },
+                  ]
+                : []),
+            ],
+            position,
+            source,
+          ),
+        );
+        if (clicked._tag === "Failure") return;
+        switch (clicked.value) {
+          case "new-thread":
+            startThreadInProjectFolder(group);
+            return;
+          case "use-orchestrator":
+            void enableOrchestrator(group);
+            return;
+          case "retire-orchestrator":
+            void retireOrchestrator(group);
+            return;
+          case "merge":
+            setMergeSource(group);
+            return;
+          case "archive":
+          case "unarchive": {
+            const archived = clicked.value === "archive";
+            void updateProjectGroup(
+              group.memberProjects,
+              { archived },
+              archived ? gt`Failed to archive project` : gt`Failed to unarchive project`,
+            );
+            return;
+          }
+          case "copy-path":
+            copyPathToClipboard(group.workspaceRoot, { path: group.workspaceRoot });
+            return;
+          case "pin":
+          case "unpin":
+            setProjectGroupPinned(group, clicked.value === "pin");
+            return;
+          case "project-settings":
+            openProjectSettings(group);
+            return;
+        }
+      })();
+    },
+  );
 
   const handleFileDrop = async (target: ScopedThreadRef | DraftId, files: File[]) => {
     const location =
@@ -4106,6 +4240,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             groupTintEnabled ? groupIconColor(outline?.group.icon) : undefined
                           }
                           layout={rowLayout}
+                          orchestrator={isOrchestrator(thread)}
                           section={section}
                           navigationParent={
                             outline?.id ??
@@ -4298,7 +4433,40 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         continue;
                       }
                       if (projectFolders !== null && item.marker === "active-placeholder") {
-                        for (const folder of projectFolders) {
+                        for (const folder of [
+                          ...splitProjects.listed,
+                          ...(splitProjects.quiet.length > 0 ? ["quiet" as const] : []),
+                          ...(quietExpanded ? splitProjects.quiet : []),
+                        ]) {
+                          if (folder === "quiet") {
+                            items.push(
+                              <li key="quiet-projects" className="mt-3 list-none">
+                                <button
+                                  type="button"
+                                  data-sidebar-row={QUIET_PROJECTS_ROW}
+                                  aria-expanded={quietExpanded}
+                                  onClick={() => setQuietExpanded(!quietExpanded)}
+                                  className={REVEAL_ROW_CLASS_NAME}
+                                >
+                                  <ChevronDownIcon
+                                    aria-hidden
+                                    className={cn(
+                                      "size-4 shrink-0 transition-transform",
+                                      !quietExpanded && "-rotate-90",
+                                    )}
+                                  />
+                                  {gt`${plural(
+                                    { count: splitProjects.quiet.length },
+                                    {
+                                      one: part`${{ count: splitProjects.quiet.length }} quiet project`,
+                                      other: part`${{ count: splitProjects.quiet.length }} quiet projects`,
+                                    },
+                                  )}`}
+                                </button>
+                              </li>,
+                            );
+                            continue;
+                          }
                           const folderRow = sidebarFolderRowId(folder.group.projectKey);
                           const showMore = !folder.collapsed && folder.hiddenThreads.length > 0;
                           items.push(
@@ -4307,6 +4475,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               group={folder.group}
                               collapsed={folder.collapsed}
                               hiddenThreads={folder.hiddenThreads}
+                              threads={folder.allThreads}
+                              onOpen={openProject}
                               onDragProject={manualProjectOrder ? setDraggedProjectKey : undefined}
                               draggedProject={draggedProject}
                               onDropProject={dropProject}
@@ -4508,6 +4678,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         </SidebarGroup>
       </SidebarContent>
       <SidebarChromeFooter isElectron={isElectron} />
+      {mergeSource ? (
+        <MergeProjectDialog
+          source={mergeSource}
+          targets={mergeTargets(mergeSource, projectGroups)}
+          threads={allThreads}
+          onClose={() => setMergeSource(null)}
+        />
+      ) : null}
     </SidebarFolderDrop>
   );
 }

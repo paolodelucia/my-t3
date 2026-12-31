@@ -55,6 +55,7 @@ import {
   PinIcon,
   PinOffIcon,
   SquarePenIcon,
+  StarIcon,
   TerminalIcon,
   Undo2Icon,
   UnplugIcon,
@@ -718,6 +719,19 @@ const TOP_STATUS_ICONS = {
   woke: AlarmClockFilledIcon,
 } as const;
 
+const STATUS_DOT_CLASS_NAME: Record<keyof typeof TOP_STATUS_ICONS, string> = {
+  action: "bg-warning",
+  approval: "bg-warning",
+  connection: "bg-muted-foreground",
+  done: "bg-success",
+  failed: "bg-error",
+  input: "bg-warning",
+  request: "bg-warning",
+  waiting: "bg-muted-foreground",
+  woke: "bg-info",
+  working: "bg-primary",
+};
+
 export function TopStatusIcon(props: {
   icon: keyof typeof TOP_STATUS_ICONS;
   className?: string | undefined;
@@ -881,6 +895,8 @@ type SidebarThreadRowProps = {
   // "folder-multiline" adds the card's top and bottom line items under it.
   // "outline" is a row under a thread group.
   variant: "card" | "slim" | "folder" | "folder-multiline" | "outline";
+  /** The thread that runs its project; see custom/orchestrator.ts. */
+  orchestrator?: boolean;
   /** Outline rows: the last row ends the group's connector line. */
   lastInGroup?: boolean | undefined;
   /** The heading of this row's group is being dragged, and the row moves with it. */
@@ -2005,6 +2021,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
             {outline && shows("projectIcon") ? projectFavicon : null}
             {draftIndicator}
+            {props.orchestrator ? (
+              <StarIcon
+                aria-hidden
+                // In a folder it hangs in the row's indent, so titles stay in line.
+                className={cn(
+                  "size-4 shrink-0 fill-current text-primary",
+                  inFolder && !outline && "-ml-6.5",
+                )}
+              />
+            ) : null}
             {title}
             {outline ? (
               // The title keeps most of the line: a long machine name truncates first.
@@ -2066,8 +2092,25 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         topStatus.className,
                       )}
                     >
-                      <TopStatusIcon icon={topStatus.icon} />
-                      {outline ? null : topStatus.label}
+                      {inFolder && !outline ? (
+                        // My sidebar shows a dot; the row's tooltip and screen readers have the word.
+                        <>
+                          <span
+                            aria-hidden
+                            data-testid="sidebar-status-dot"
+                            className={cn(
+                              "size-2 rounded-full",
+                              STATUS_DOT_CLASS_NAME[topStatus.icon],
+                            )}
+                          />
+                          <span className="sr-only">{topStatus.label}</span>
+                        </>
+                      ) : (
+                        <>
+                          <TopStatusIcon icon={topStatus.icon} />
+                          {outline ? null : topStatus.label}
+                        </>
+                      )}
                     </span>
                   ) : outline ? null : (
                     <span className="text-xs">

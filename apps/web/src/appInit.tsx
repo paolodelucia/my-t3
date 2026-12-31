@@ -1,3 +1,6 @@
+import { preferVsCodeOnce } from "./custom/editor";
+import { applyMidnightOnce } from "./custom/midnight";
+import { turnOnProjectSidebarOnce } from "./custom/projectSidebar";
 import {
   scopedThreadKey,
   scopeProjectRef,
@@ -323,8 +326,11 @@ export function startAppServices(): AppRouter {
   startEnvironmentThemeRepaint();
   startThemeBackground();
   startBrowserChromeThemeSync(router);
+  applyMidnightOnce();
+  preferVsCodeOnce();
   startDefaultThemeAdoption();
   startModelPreferencesMigration();
+  void turnOnProjectSidebarOnce();
   startGitHubStarPromptSync();
   startAgentOpenedPreviews();
   if (isElectron) startElectronBrowserHost();

@@ -108,10 +108,13 @@ export const ChatHeader = memo(function ChatHeader({
   const projects = useProjects();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const iconFallbacks = useProjectIconFallbacks(activeProject, projectGroupingSettings);
-  const activeProjectName = activeProject
-    ? (scratchProjectDefaultLabel(activeProject, m) ??
-      resolveProjectDisplayTitle(activeProject, projects, projectGroupingSettings))
-    : undefined;
+  const activeProjectName = activeProject?.isScratch
+    ? // My sidebar calls these Chats, so the header does too.
+      gt({ context: "sidebar section for threads without a project" })`Chats`
+    : activeProject
+      ? (scratchProjectDefaultLabel(activeProject, m) ??
+        resolveProjectDisplayTitle(activeProject, projects, projectGroupingSettings))
+      : undefined;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const interfaceFont = useClientSettings((settings) => settings.fontFamilySans);
   const breadcrumbContainerRef = useRef<HTMLDivElement>(null);
