@@ -111,6 +111,16 @@ it("runs the whole app with usage under the thread details and number keys for m
   expect([bubble.left, bubble.width]).toEqual([details.left, details.width]);
   expect(bubble.top - details.bottom).toBe(12);
 
+  // One click swaps navy for T3's own black, and back.
+  const canvas = () =>
+    getComputedStyle(document.querySelector("[data-chat-header]")!).backgroundColor;
+  const navy = canvas();
+  await userEvent.click(page.getByRole("button", { name: "Switch to black" }));
+  await expect.poll(canvas).toBe("rgb(0, 0, 0)");
+  await page.screenshot({ path: "../../../../docs/my-frontend-black.png" });
+  await userEvent.click(page.getByRole("button", { name: "Switch to navy" }));
+  await expect.poll(canvas).toBe(navy);
+
   // Holding Alt lists the keys; letting go hides them.
   const trigger = () => document.querySelector(".group\\/model-trigger")?.textContent;
   await userEvent.click(editor);

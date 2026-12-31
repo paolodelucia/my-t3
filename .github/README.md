@@ -23,7 +23,8 @@ A custom frontend runs with your desktop permissions, so it can read your conver
 - **Chats** leads the sidebar. It holds threads that have no project, and its button starts a new one.
 - **Status dots** show which threads are waiting on you, failed, working or done.
 - **Usage** sits in a bubble under the thread details: what is left of your Claude and Gemini limits, and tokens. Gemini needs **Set up** once.
-- **Midnight** is the theme. It is selected on first load. Change it in **Settings → Appearance**.
+- **Midnight** is the theme. It is selected on first load. The moon button at the top right switches to T3's own black look and back. Other themes are in **Settings → Appearance**.
+- **Demo pages wait.** When an action starts a local server, its page loads by itself once the server is up.
 - **VS Code** is the default in "Open in". Picking another editor there sticks.
 
 ### Keys

@@ -13,6 +13,7 @@ import { useOwnerWindow } from "~/lib/ownerWindow";
 import { requestWorkspaceContentFocus } from "~/lib/workspaceFocus";
 
 import type { ThreadPanelPresentation } from "../../rightPanelLayout";
+import { LookSwitch } from "../../custom/LookSwitch";
 import { PopoverCreateHandle, PopoverTrigger } from "../ui/popover";
 import { useMobileSidebarSheetMounted } from "../ui/sidebar";
 import { Toggle } from "../ui/toggle";
@@ -78,7 +79,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   );
   const threadPanelControl = (
     <SharedTooltipTrigger
-      render={<span className="flex shrink-0" data-thread-panel-toggle />}
+      render={<span className="flex shrink-0" />}
       label={
         threadPanelShortcutLabel
           ? gt`Toggle thread details (${{ shortcut: threadPanelShortcutLabel }})`
@@ -99,7 +100,12 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       className="flex h-full shrink-0 items-center gap-1 [-webkit-app-region:no-drag]"
       data-panel-layout-controls
     >
-      {showThreadPanelControl ? threadPanelControl : null}
+      {showThreadPanelControl ? (
+        <span className="flex shrink-0 items-center gap-1" data-thread-panel-toggle>
+          <LookSwitch />
+          {threadPanelControl}
+        </span>
+      ) : null}
       {showTerminalControl ? (
         <SharedTooltipTrigger
           render={<span className="flex shrink-0" />}

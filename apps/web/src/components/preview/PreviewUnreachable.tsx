@@ -2,6 +2,7 @@ import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
+import { DemoWait } from "~/custom/DemoWait";
 
 import { describePreviewError } from "./errorCodeMessages";
 
@@ -56,7 +57,15 @@ export function PreviewFileNotShown({
   );
 }
 
-export function PreviewUnreachable({ url, code, description, onReload, move }: Props) {
+export function PreviewUnreachable(props: Props) {
+  return (
+    <DemoWait key={props.url} url={props.url} code={props.code} onReload={props.onReload}>
+      <Unreachable {...props} />
+    </DemoWait>
+  );
+}
+
+function Unreachable({ url, code, description, onReload, move }: Props) {
   const gt = useGT();
   const m = useMessages();
   const [showDetails, setShowDetails] = useState(false);

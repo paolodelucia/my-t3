@@ -83,12 +83,22 @@ export const MIDNIGHT_THEME: ThemeDefinition = {
   },
 };
 
+/** Midnight. Installs it again if it was deleted from the theme list. */
+export function showNavy(): boolean {
+  if (getThemeDefinition(MIDNIGHT_THEME.id) === null) installCustomTheme(MIDNIGHT_THEME);
+  return setTheme(MIDNIGHT_THEME.id) && setAppearanceMode("dark");
+}
+
+/** T3 Code's own dark look, which is true black. */
+export function showBlack(): boolean {
+  return setTheme("dark") && setAppearanceMode("dark");
+}
+
 /** Picks Midnight on the first load only, so Settings → Appearance can change it for good. */
 export function applyMidnightOnce(): void {
   try {
     if (getLocalStorageItem(APPLIED_KEY, Schema.Boolean) === true) return;
-    if (getThemeDefinition(MIDNIGHT_THEME.id) === null) installCustomTheme(MIDNIGHT_THEME);
-    if (!setTheme(MIDNIGHT_THEME.id) || !setAppearanceMode("dark")) return;
+    if (!showNavy()) return;
     setLocalStorageItem(APPLIED_KEY, true, Schema.Boolean);
   } catch (error) {
     console.error("Could not apply the Midnight theme; the next load tries again.", error);
