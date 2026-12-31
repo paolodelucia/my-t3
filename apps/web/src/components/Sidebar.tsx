@@ -320,6 +320,7 @@ import {
   orchestratorFirst,
   RETIRED_ORCHESTRATOR_TITLE,
 } from "../custom/orchestrator";
+import { InboxSection } from "../custom/InboxSection";
 import { MergeProjectDialog } from "../custom/MergeProjectDialog";
 import { chatsFirst, mergeTargets, splitQuietProjects } from "../custom/projects";
 import {
@@ -4013,6 +4014,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
       >
         <SidebarGroup className="flex-1" role="presentation">
+          <InboxSection
+            threads={[...pinnedThreads, ...activeThreads, ...workingThreads]}
+            projectNames={projectDisplayNameByKey}
+            routeThreadKey={routeThreadKey}
+            hidden={!showThreadList}
+            onOpen={(threadRef) => void navigateToThread(threadRef)}
+          />
           {showRecentSearches ? (
             <>
               <SidebarRecentSearches

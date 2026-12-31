@@ -50,7 +50,14 @@ export interface AgentUsage {
 const belongsTo = (agent: UsageAgent, window: ServerProviderUsageWindow) =>
   agent === "claude" || window.id.startsWith("gemini");
 
-export function readAgentUsage(presentations: LimitPresentations): readonly AgentUsage[] {
+/** A reading can predate its own reset, as from a computer that is offline: that limit is full again. */
+const hasReset = (window: ServerProviderUsageWindow, now: number) =>
+  window.resetsAt !== undefined && Date.parse(window.resetsAt) <= now;
+
+export function readAgentUsage(
+  presentations: LimitPresentations,
+  now: number,
+): readonly AgentUsage[] {
   const allAccounts = collectLimitAccounts(presentations);
   return (["claude", "gemini"] as const).flatMap((agent): AgentUsage[] => {
     const found = allAccounts
@@ -67,8 +74,9 @@ export function readAgentUsage(presentations: LimitPresentations): readonly Agen
         id: window.id,
         kind: window.kind,
         label: window.label,
-        left: remainingPercent(window),
-        resetsAt: window.resetsAt,
+        ...(hasReset(window, now)
+          ? { left: 100, resetsAt: undefined }
+          : { left: remainingPercent(window), resetsAt: window.resetsAt }),
       })),
     }));
     if (accounts.length > 0) return [{ agent, accounts, missing: null }];
@@ -115,4 +123,10 @@ export function resetDay(
 export function lowestLeft(usage: AgentUsage): number | null {
   const left = usage.accounts.flatMap((account) => account.rows.map((row) => row.left));
   return left.length === 0 ? null : Math.min(...left);
+}
+
+export type LimitLevel = "fine" | "low" | "critical";
+
+export function limitLevel(left: number): LimitLevel {
+  return left <= 10 ? "critical" : left <= 25 ? "low" : "fine";
 }

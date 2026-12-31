@@ -15,6 +15,8 @@ export function LookSwitch() {
     <SharedTooltipTrigger render={<span className="flex shrink-0" />} label={label} side="bottom">
       <Button
         className="[-webkit-app-region:no-drag]"
+        // Themes fill header buttons but leave these controls plain, as they do T3's own toggles.
+        data-slot="toggle"
         size="icon-sm"
         variant="ghost"
         aria-label={label}

@@ -2,9 +2,10 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { LimitPresentations } from "@t3tools/shared/usageLimits";
 import { expect, it } from "vite-plus/test";
 
-import { lowestLeft, readAgentUsage, resetDay } from "./usage";
+import { limitLevel, lowestLeft, readAgentUsage, resetDay } from "./usage";
 
 const checkedAt = "2026-12-30T12:00:00.000Z";
+const now = Date.parse(checkedAt);
 const provider = (driver: string, usageLimits: object | undefined, over: object = {}) => ({
   driver,
   instanceId: driver,
@@ -44,6 +45,7 @@ it("shows what is left for Claude, and only Gemini's own quota for Gemini", () =
         ],
       }),
     ),
+    now,
   );
   expect(claude?.accounts[0]?.rows.map((row) => [row.kind, row.left])).toEqual([
     ["session", 95],
@@ -60,14 +62,44 @@ it("says why limits are missing and skips agents that are not set up", () => {
       provider("claudeAgent", undefined),
       provider("antigravity", { checkedAt, windows: [], needsUsageAccess: true }),
     ),
+    now,
   );
   expect(usage.map((item) => [item.agent, item.missing?.kind, lowestLeft(item)])).toEqual([
     ["claude", "loading", null],
     ["gemini", "access", null],
   ]);
   expect(
-    readAgentUsage(presentations(provider("antigravity", undefined, { enabled: false }))),
+    readAgentUsage(presentations(provider("antigravity", undefined, { enabled: false })), now),
   ).toEqual([]);
+});
+
+it("counts a limit as full once its reset has passed, until a new reading arrives", () => {
+  const read = (at: string) =>
+    readAgentUsage(
+      presentations(
+        provider("antigravity", {
+          checkedAt,
+          windows: [
+            { ...window("gemini-5h", "session", 95), resetsAt: "2026-12-30T14:00:00.000Z" },
+            { ...window("gemini-weekly", "weekly", 6), resetsAt: "2027-01-06T05:00:00.000Z" },
+          ],
+        }),
+      ),
+      Date.parse(at),
+    )[0]!.accounts[0]!.rows.map((row) => [row.left, row.resetsAt]);
+  const weekly = [94, "2027-01-06T05:00:00.000Z"];
+  expect(read("2026-12-30T13:59:00.000Z")).toEqual([[5, "2026-12-30T14:00:00.000Z"], weekly]);
+  expect(read("2026-12-31T15:00:00.000Z")).toEqual([[100, undefined], weekly]);
+});
+
+it("warns at a quarter left and again at a tenth", () => {
+  expect([26, 25, 11, 10, 0].map(limitLevel)).toEqual([
+    "fine",
+    "low",
+    "low",
+    "critical",
+    "critical",
+  ]);
 });
 
 it("gives every weekly reset its weekday and a session none", () => {

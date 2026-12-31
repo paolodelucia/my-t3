@@ -27,6 +27,7 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
   type OrchestrationV2ShellStreamItem,
+  OrchestrationV2ThreadBoundedSnapshot,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadStreamItem,
@@ -262,6 +263,8 @@ export interface FakeThread {
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
+  /** Overrides what the thread list knows about it. Visits to it are then recorded. */
+  readonly shell?: Partial<OrchestrationV2ThreadShell>;
 }
 
 /** A thread of `turns` user prompts, each answered in markdown with a list and inline code. */
@@ -338,6 +341,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     lastVisitedAt: AT,
     deletedAt: null,
     ...(thread.woke ? { snoozedAt: AT, snoozedUntil: WOKE_AT } : {}),
+    ...thread.shell,
   };
 }
 
@@ -470,6 +474,24 @@ const handlers: Record<string, RpcHandler> = {
     Effect.suspend(() => {
       dispatched.push(command);
       if (acceptCommands && !holdCommand(command)) {
+        const visited =
+          command.type === "thread.visit"
+            ? threads.find((thread) => thread.id === command.threadId && thread.shell)
+            : undefined;
+        if (command.type === "thread.visit" && visited && shellSubscriber !== null) {
+          const seen = {
+            ...visited,
+            shell: { ...visited.shell, lastVisitedAt: DateTime.makeUnsafe(command.visitedAt) },
+          };
+          threads = threads.map((thread) => (thread === visited ? seen : thread));
+          sequence += 1;
+          return Queue.offer(shellSubscriber, {
+            kind: "thread.updated",
+            sequence,
+            location: "active",
+            thread: shellOf(seen),
+          }).pipe(Effect.as({ sequence }));
+        }
         if (command.type !== "thread.fork" || shellSubscriber === null)
           return Effect.succeed({ sequence: sequence + 1 });
         const fork: FakeThread = {
@@ -613,6 +635,10 @@ const encodedDescriptor = Schema.encodeSync(ExecutionEnvironmentDescriptor)(
   Schema.decodeUnknownSync(ExecutionEnvironmentDescriptor)(descriptor),
 );
 
+const encodeBoundedSnapshot = Schema.encodeSync(
+  Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2ThreadBoundedSnapshot)),
+);
+
 /** Serves the environment's HTTP API and these threads until disposed. */
 export function installFakeEnvironment(
   fixtures: ReadonlyArray<FakeThread>,
@@ -627,6 +653,8 @@ export function installFakeEnvironment(
     readonly scratchWorkspaceRoot?: string;
     /** Server features on top of the usual ones. */
     readonly capabilities?: Record<string, boolean>;
+    /** Serves threads over HTTP too, as a real server does. */
+    readonly boundedSnapshots?: boolean;
     /** Groups the project with its copy on another machine. */
     readonly repositoryIdentity?: OrchestrationProjectShell["repositoryIdentity"];
   },
@@ -666,6 +694,23 @@ export function installFakeEnvironment(
         sessionMethod: "browser-session-cookie",
         expiresAt: "2099-01-01T00:00:00.000Z",
       });
+    }
+    const bounded = options?.boundedSnapshots
+      ? /^\/api\/orchestration\/threads\/([^/]+)\/bounded$/.exec(url.pathname)
+      : null;
+    const requested = bounded && fixtures.find((thread) => thread.id === bounded[1]);
+    if (requested) {
+      return new Response(
+        encodeBoundedSnapshot({
+          snapshotSequence: sequence,
+          eventLogId: "fake-log",
+          projection: projectionOf(requested),
+          historyCursor: null,
+          hasMoreHistory: false,
+          latestLocalTurnOrdinal: requested.runs.at(-1)?.ordinal ?? null,
+        }),
+        { headers: { "content-type": "application/json" } },
+      );
     }
     // Snapshot endpoints fall back to the socket, which serves the same fixtures.
     if (/^\/(api|oauth|\.well-known)\//.test(url.pathname)) return json({}, 404);

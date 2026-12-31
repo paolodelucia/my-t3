@@ -78,6 +78,7 @@ function ModelKeyListener(props: ModelKeysProps & { readonly levels: readonly Ef
   const view = useOwnerWindow();
   const markerRef = useRef<HTMLSpanElement>(null);
   const [place, setPlace] = useState<{ left: number; bottom: number; width: number } | null>(null);
+  const [answering, setAnswering] = useState(false);
   const { favorites } = useEnvironmentModelPreferences(props.environmentId);
   const models = quickModels({
     instanceIds: props.instanceEntries
@@ -129,9 +130,13 @@ function ModelKeyListener(props: ModelKeysProps & { readonly levels: readonly Ef
     const focused = isElementOfAnyWindow(target) ? target.closest(SIDE_CHAT_PANE) : null;
     return focused === marker.closest(SIDE_CHAT_PANE);
   };
+  /** An open question numbers its answers, and Alt with a number picks one of those. */
+  const isAnswering = () =>
+    markerRef.current?.closest("form")?.querySelector("[data-pending-user-input-options]") != null;
   const onDigit = useEffectEvent((event: KeyboardEvent) => {
     const key = readModelKey(event);
     if (key === null || event.isComposing || !ownsKeys(event.target)) return;
+    if (key.kind === "model" && isAnswering()) return;
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat) return;
@@ -142,6 +147,7 @@ function ModelKeyListener(props: ModelKeysProps & { readonly levels: readonly Ef
     if (!ownsKeys(target)) return;
     const box = markerRef.current?.closest("form")?.getBoundingClientRect();
     if (!box) return;
+    setAnswering(isAnswering());
     setPlace({ left: box.left, bottom: view.innerHeight - box.top + 8, width: box.width });
   });
 
@@ -187,7 +193,7 @@ function ModelKeyListener(props: ModelKeysProps & { readonly levels: readonly Ef
   return (
     <>
       <span ref={markerRef} hidden />
-      {place
+      {place && !(answering && props.levels.length === 0)
         ? createPortal(
             <div
               data-testid="model-keys"
@@ -195,17 +201,19 @@ function ModelKeyListener(props: ModelKeysProps & { readonly levels: readonly Ef
               style={place}
             >
               <div className="flex max-w-full gap-6 rounded-xl border border-border bg-popover p-3 text-xs text-popover-foreground shadow-lg">
-                <KeyColumn
-                  title={gt`Model`}
-                  prefix="Alt"
-                  rows={models.map((model) => ({
-                    key: `${model.instanceId}:${model.slug}`,
-                    label: model.name,
-                    selected:
-                      model.instanceId === props.activeInstanceId &&
-                      model.slug === props.activeModel,
-                  }))}
-                />
+                {answering ? null : (
+                  <KeyColumn
+                    title={gt`Model`}
+                    prefix="Alt"
+                    rows={models.map((model) => ({
+                      key: `${model.instanceId}:${model.slug}`,
+                      label: model.name,
+                      selected:
+                        model.instanceId === props.activeInstanceId &&
+                        model.slug === props.activeModel,
+                    }))}
+                  />
+                )}
                 {props.levels.length > 0 ? (
                   <KeyColumn
                     title={gt`Effort`}

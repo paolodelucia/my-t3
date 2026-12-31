@@ -14,6 +14,7 @@ import { requestWorkspaceContentFocus } from "~/lib/workspaceFocus";
 
 import type { ThreadPanelPresentation } from "../../rightPanelLayout";
 import { LookSwitch } from "../../custom/LookSwitch";
+import { NewTerminalButton } from "../../custom/NewTerminalButton";
 import { PopoverCreateHandle, PopoverTrigger } from "../ui/popover";
 import { useMobileSidebarSheetMounted } from "../ui/sidebar";
 import { Toggle } from "../ui/toggle";
@@ -39,6 +40,8 @@ export interface PanelLayoutControlsProps {
   rightPanelShortcutLabel: string | null;
   rightPanelUnavailableLabel?: string;
   onToggleTerminal: () => void;
+  /** Omitted on pages without a thread, which have nowhere to put a terminal. */
+  onNewTerminal?: () => void;
   onToggleThreadPanel: () => void;
   onToggleRightPanel: () => void;
 }
@@ -59,6 +62,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   rightPanelShortcutLabel,
   rightPanelUnavailableLabel,
   onToggleTerminal,
+  onNewTerminal,
   onToggleThreadPanel,
   onToggleRightPanel,
 }: PanelLayoutControlsProps) {
@@ -105,6 +109,9 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
           <LookSwitch />
           {threadPanelControl}
         </span>
+      ) : null}
+      {showTerminalControl && terminalAvailable && onNewTerminal ? (
+        <NewTerminalButton onOpen={onNewTerminal} />
       ) : null}
       {showTerminalControl ? (
         <SharedTooltipTrigger

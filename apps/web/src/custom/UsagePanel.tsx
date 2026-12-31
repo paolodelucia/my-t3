@@ -1,9 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { formatTokens, makeWindow } from "@t3tools/shared/usageFormat";
-import { refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
+import { environmentIdsKey, refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
 import * as Schema from "effect/Schema";
 import { type M, useGT, useLocale, useMessages } from "gt-react";
-import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, TriangleAlertIcon } from "lucide-react";
 import { type Ref, useEffect, useEffectEvent, useState } from "react";
 
 import { UsageAccessDialog } from "../components/usage/UsageAccessDialog";
@@ -13,6 +13,7 @@ import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { usePrimarySettings } from "../hooks/useSettings";
+import { cn } from "../lib/utils";
 import { environmentPresentations } from "../state/presentation";
 import { serverEnvironment } from "../state/server";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -21,6 +22,8 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { formatUpcomingTimestamp } from "../timestampFormat";
 import {
   type AgentUsage,
+  type LimitLevel,
+  limitLevel,
   lowestLeft,
   readAgentUsage,
   resetDay,
@@ -29,13 +32,21 @@ import {
 } from "./usage";
 
 const OPEN_KEY = "my-frontend:usage-panel-open";
-const LIMITS_EVERY_MS = 5 * 60_000;
+/** The shared cooldown lets a read through every five minutes at most. */
+const LIMITS_EVERY_MS = 60_000;
 const TOKENS_EVERY_MS = 30 * 60_000;
 
 const AGENTS = {
   claude: { name: "Claude", color: "#d97757" },
   gemini: { name: "Gemini", color: "#6f9bff" },
 } as const;
+
+/** Claude's own bar is orange, so a low limit also gets an icon. */
+const LEVELS = {
+  fine: { text: "", bar: undefined },
+  low: { text: "font-medium text-warning-foreground", bar: "var(--warning)" },
+  critical: { text: "font-medium text-error-foreground", bar: "var(--error)" },
+} as const satisfies Record<LimitLevel, { text: string; bar: string | undefined }>;
 
 /** "11:00 p.m." for a session, "Fri 11:00 a.m." for a weekly limit. */
 function formatReset(
@@ -87,11 +98,25 @@ export function UsageRefresh() {
         .catch((error: unknown) => console.error("Could not refresh token usage.", error));
     }
   });
+  const connected = environmentIdsKey(
+    Array.from(presentations)
+      .filter(
+        ([, { connection, serverConfig }]) => connection.phase === "connected" && serverConfig,
+      )
+      .map(([environmentId]) => environmentId),
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a computer that just connected still shows its last saved reading
+  useEffect(() => {
+    if (connected !== "") refresh(false);
+  }, [connected]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls limits that no server event announces
   useEffect(() => {
+    const onVisible = () => refresh(false);
+    document.addEventListener("visibilitychange", onVisible);
     const limits = setInterval(() => refresh(false), LIMITS_EVERY_MS);
     const totals = setInterval(() => refresh(true), TOKENS_EVERY_MS);
     return () => {
+      document.removeEventListener("visibilitychange", onVisible);
       clearInterval(limits);
       clearInterval(totals);
     };
@@ -104,10 +129,11 @@ export function UsageRefresh() {
 export function UsageBubble({ contentRef }: { readonly contentRef: Ref<HTMLDivElement> }) {
   const gt = useGT();
   const [open, setOpen] = useLocalStorage(OPEN_KEY, true, Schema.Boolean);
+  const { now, usage } = useUsageWeek();
   const agents = readAgentUsage(
     useAtomValue(environmentPresentations.presentationsWithProvidersAtom),
+    now,
   );
-  const { now, usage } = useUsageWeek();
   const tokens = (usage.shown?.merged ?? usage.merged).providers;
 
   if (agents.length === 0) return null;
@@ -174,7 +200,9 @@ function FoldedAgent({ usage }: { readonly usage: AgentUsage }) {
       }
     >
       <span aria-hidden className="size-2 rounded-xs" style={{ background: color }} />
-      <span aria-hidden>{left === null ? "–" : `${left}%`}</span>
+      <span aria-hidden className={left === null ? undefined : LEVELS[limitLevel(left)].text}>
+        {left === null ? "–" : `${left}%`}
+      </span>
     </SharedTooltipTrigger>
   );
 }
@@ -206,7 +234,18 @@ function AgentSection({
             <div key={row.id} className="flex flex-col gap-1.5">
               <div className="flex justify-between gap-2">
                 <span className="min-w-0 truncate text-muted-foreground">{row.label}</span>
-                <span className="shrink-0 tabular-nums">{gt`${{ left: row.left }}% left`}</span>
+                <span
+                  data-level={limitLevel(row.left)}
+                  className={cn(
+                    "flex shrink-0 items-center gap-1 tabular-nums",
+                    LEVELS[limitLevel(row.left)].text,
+                  )}
+                >
+                  {limitLevel(row.left) === "fine" ? null : (
+                    <TriangleAlertIcon aria-hidden className="size-3" />
+                  )}
+                  {gt`${{ left: row.left }}% left`}
+                </span>
               </div>
               <div
                 role="progressbar"
@@ -218,7 +257,10 @@ function AgentSection({
               >
                 <div
                   className="h-full rounded-full"
-                  style={{ width: `${row.left}%`, background: color }}
+                  style={{
+                    width: `${row.left}%`,
+                    background: LEVELS[limitLevel(row.left)].bar ?? color,
+                  }}
                 />
               </div>
               {row.resetsAt ? (

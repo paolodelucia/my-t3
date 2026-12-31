@@ -22,7 +22,9 @@ A custom frontend runs with your desktop permissions, so it can read your conver
 - **Projects on the left.** Ones with nothing open fold into a "quiet projects" row. Pinned projects never fold.
 - **Chats** leads the sidebar. It holds threads that have no project, and its button starts a new one.
 - **Status dots** show which threads are waiting on you, failed, working or done.
-- **Usage** sits in a bubble under the thread details: what is left of your Claude and Gemini limits, and tokens. Gemini needs **Set up** once.
+- **Inbox** at the top of the sidebar lists what is waiting on you in every project: questions first, then failures, then finished work you have not opened, each with a line of what the agent said. It disappears when nothing is waiting.
+- **Usage** sits in a bubble under the thread details: what is left of your Claude and Gemini limits, and tokens. A limit turns amber at 25% left and red at 10%. Gemini needs **Set up** once.
+- **New terminal** at the top right opens a terminal in the thread's folder: the project folder, or the thread's own worktree if it has one. Each press opens another. `Ctrl+J` hides and shows them.
 - **Midnight** is the theme. It is selected on first load. The moon button at the top right switches to T3's own black look and back. Other themes are in **Settings → Appearance**.
 - **Demo pages wait.** When an action starts a local server, its page loads by itself once the server is up.
 - **VS Code** is the default in "Open in". Picking another editor there sticks.
@@ -32,11 +34,13 @@ A custom frontend runs with your desktop permissions, so it can read your conver
 | Keys                          | What they do                                   |
 | ----------------------------- | ---------------------------------------------- |
 | Hold Alt                      | List the models and efforts with their numbers |
+| Alt+N                         | Open the next thread in Inbox                  |
+| Alt+T                         | Open a new terminal                            |
 | Alt+1 to Alt+9                | Pick a model                                   |
 | Alt+Shift+1 to Alt+Shift+9    | Pick an effort                                 |
 | Ctrl+Shift+, and Ctrl+Shift+. | Lower or raise the effort (T3's own)           |
 
-Star models in the model picker to choose which ones get numbers. Without stars, every current model gets one. These keys are not in **Settings → Keybindings**.
+Star models in the model picker to choose which ones get numbers. Without stars, every current model gets one. While an agent's question is open, Alt+1 to Alt+9 pick its answers instead. These keys are not in **Settings → Keybindings**.
 
 ### Orchestrators
 
